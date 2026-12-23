@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VTuber Rooms — Browser VRM Avatar Streaming</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body data-page="home">
+  <header class="navbar">
+    <a class="brand" href="/">
+      <span class="brand-dot"></span>
+      <span>VTuber Rooms</span>
+    </a>
+    <nav class="nav-actions">
+      <div id="nav-guest" class="nav-actions">
+        <a href="/login.html" class="btn btn-secondary btn-sm">Log In</a>
+        <a href="/register.html" class="btn btn-primary btn-sm">Register</a>
+      </div>
+      <div id="nav-user" class="nav-actions hidden">
+        <span id="nav-email" class="user-pill"></span>
+        <a href="/dashboard.html" class="btn btn-primary btn-sm">Dashboard</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Stream your 3D VRM avatar right from the browser</h1>
+      <p>
+        Upload a VRM avatar, drive live facial expressions using local webcam tracking,
+        and host a shareable room with owner-only voice and real-time text chat.
+      </p>
+      <div class="hero-actions">
+        <a id="hero-cta-primary" href="/register.html" class="btn btn-primary">Create an Account</a>
+        <a id="hero-cta-secondary" href="/login.html" class="btn btn-secondary">Log In</a>
+      </div>
+    </section>
+
+    <section class="feature-grid">
+      <div class="card">
+        <h3>Private Local Tracking</h3>
+        <p class="muted">
+          Face tracking runs completely in your browser with MediaPipe. Your camera video is never uploaded to the server.
+        </p>
+      </div>
+      <div class="card">
+        <h3>VRM 0.x &amp; 1.0 Ready</h3>
+        <p class="muted">
+          Upload any standard .vrm avatar up to 20 MB and render smooth expressions, blinks, and head motion with Three.js.
+        </p>
+      </div>
+      <div class="card">
+        <h3>Owner-Only Voice &amp; Chat</h3>
+        <p class="muted">
+          Speak directly to your room via peer-to-peer WebRTC audio while viewers listen and interact in real-time chat.
+        </p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Open Rooms</h2>
+        <span id="public-rooms-count" class="badge badge-muted">Loading...</span>
+      </div>
+      <div id="public-rooms-list" class="room-list">
+        <div class="empty-state">Loading open rooms...</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/auth.js" defer></script>
+</body>
+</html>

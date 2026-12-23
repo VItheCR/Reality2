@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log In — VTuber Rooms</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body data-page="login">
+  <header class="navbar">
+    <a class="brand" href="/">
+      <span class="brand-dot"></span>
+      <span>VTuber Rooms</span>
+    </a>
+    <nav class="nav-actions">
+      <a href="/register.html" class="btn btn-secondary btn-sm">Register</a>
+    </nav>
+  </header>
+
+  <main class="auth-wrapper">
+    <div class="auth-card">
+      <h1>Welcome back</h1>
+      <p class="subtitle">Log in to manage your VRM avatar or join a room.</p>
+
+      <div id="auth-error" class="alert alert-error hidden" role="alert"></div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Your password" />
+        </div>
+        <button id="submit-btn" type="submit" class="btn btn-primary btn-block">Log In</button>
+      </form>
+
+      <p class="auth-footer">
+        Don't have an account? <a id="register-link" href="/register.html">Register</a>
+      </p>
+    </div>
+  </main>
+
+  <script src="/js/auth.js" defer></script>
+</body>
+</html>

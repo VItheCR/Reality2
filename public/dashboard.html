@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — VTuber Rooms</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <a class="brand" href="/dashboard.html">
+      <span class="brand-dot"></span>
+      <span>VTuber Rooms</span>
+    </a>
+    <div class="nav-actions">
+      <span id="user-email" class="user-pill">Loading...</span>
+      <button id="logout-btn" type="button" class="btn btn-secondary btn-sm">Log Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="dashboard-grid">
+      <div class="stack">
+        <!-- Avatar Upload Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Your VRM Avatar</h2>
+            <span id="vrm-status-badge" class="badge badge-muted">Checking...</span>
+          </div>
+          <p id="vrm-status-text" class="muted">Checking your uploaded model...</p>
+
+          <div id="vrm-alert" class="alert hidden" role="alert"></div>
+
+          <form id="vrm-upload-form">
+            <div class="form-group">
+              <label for="vrm-file">Upload or replace .vrm file (max 20 MB)</label>
+              <input id="vrm-file" name="vrm" type="file" accept=".vrm" required />
+            </div>
+            <button id="vrm-upload-btn" type="submit" class="btn btn-primary btn-block">
+              Upload VRM Model
+            </button>
+          </form>
+        </section>
+
+        <!-- Create / Active Owned Room Card -->
+        <section class="card">
+          <h2>Host a Room</h2>
+
+          <div id="room-alert" class="alert hidden" role="alert"></div>
+
+          <div id="owned-room-box" class="active-room-box hidden">
+            <div class="small muted">Your active room</div>
+            <div id="owned-room-name" class="room-item-title"></div>
+            <div class="active-room-actions">
+              <a id="enter-owned-room-link" href="#" class="btn btn-primary btn-sm">Enter Room</a>
+              <button id="copy-owned-room-btn" type="button" class="btn btn-secondary btn-sm">Copy Link</button>
+              <button id="close-owned-room-btn" type="button" class="btn btn-danger btn-sm">Close Room</button>
+            </div>
+          </div>
+
+          <form id="create-room-form">
+            <div class="form-group">
+              <label for="room-name">Room name</label>
+              <input
+                id="room-name"
+                name="name"
+                type="text"
+                minlength="2"
+                maxlength="60"
+                required
+                placeholder="e.g. Late Night Avatar Hangout"
+              />
+            </div>
+            <button id="create-room-btn" type="submit" class="btn btn-primary btn-block">
+              Create Room
+            </button>
+            <p id="create-room-hint" class="muted small hidden" style="margin-top: 10px;">
+              You already own an active room. Close your existing room before creating a new one.
+            </p>
+          </form>
+        </section>
+      </div>
+
+      <!-- Open Rooms Directory -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Open Rooms</h2>
+          <div class="nav-actions">
+            <span id="rooms-count" class="badge badge-muted">0 open</span>
+            <button id="refresh-rooms-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+        </div>
+        <div id="rooms-list" class="room-list">
+          <div class="empty-state">Loading open rooms...</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/js/dashboard.js" defer></script>
+</body>
+</html>

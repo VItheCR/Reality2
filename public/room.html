@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Room — VTuber Rooms</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.7.0/lib/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body class="room-body">
+  <header class="room-topbar">
+    <div class="room-topbar-left">
+      <a href="/dashboard.html" class="btn btn-secondary btn-sm">&larr; Dashboard</a>
+      <div class="room-title-wrap">
+        <h1 id="room-name" class="room-title">Loading room...</h1>
+        <div class="room-subtitle">
+          <span id="room-owner-label">Host: ...</span>
+          <span>&middot;</span>
+          <span class="status-dot" id="connection-dot"></span>
+          <span id="connection-text">Connecting...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="room-controls">
+      <button id="copy-link-btn" type="button" class="btn btn-secondary btn-sm">Copy Link</button>
+
+      <!-- Owner-only controls (visibility mirrors server-enforced permissions) -->
+      <div id="owner-controls" class="room-controls hidden">
+        <button id="toggle-camera-btn" type="button" class="btn btn-secondary btn-sm">
+          Camera: Starting...
+        </button>
+        <button id="mic-btn" type="button" class="btn btn-secondary btn-sm">
+          Mic: Muted
+        </button>
+        <button id="close-room-btn" type="button" class="btn btn-danger btn-sm">
+          Close Room
+        </button>
+      </div>
+
+      <!-- Viewer-only controls (listen-only audio, no microphone access) -->
+      <div id="viewer-controls" class="room-controls hidden">
+        <span id="owner-mic-badge" class="badge badge-muted">Host Mic: Off</span>
+        <button id="enable-audio-btn" type="button" class="btn btn-primary btn-sm hidden">
+          Enable Audio
+        </button>
+        <button id="toggle-speaker-btn" type="button" class="btn btn-secondary btn-sm">
+          Audio: On
+        </button>
+        <button id="leave-room-btn" type="button" class="btn btn-secondary btn-sm">
+          Leave Room
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="room-main">
+    <!-- 3D Avatar Stage -->
+    <section class="stage-panel">
+      <div id="avatar-container"></div>
+
+      <div id="stage-banners" class="stage-overlay-top">
+        <div id="camera-permission-banner" class="stage-banner warning hidden">
+          <span id="camera-permission-msg">
+            Camera permission required for live facial tracking. Your avatar will stay in idle mode until access is granted.
+          </span>
+          <button id="retry-camera-btn" type="button" class="btn btn-secondary btn-sm">
+            Retry Camera
+          </button>
+        </div>
+
+        <div id="voice-status-banner" class="stage-banner error hidden">
+          <span id="voice-status-msg"></span>
+        </div>
+      </div>
+
+      <div id="vrm-notice-overlay" class="stage-center-notice">
+        <div class="stage-notice-box">
+          <h3 id="vrm-notice-title">Loading Room</h3>
+          <p id="vrm-notice-body">Preparing the 3D stage and avatar...</p>
+        </div>
+      </div>
+
+      <div class="stage-footer-controls">
+        <button id="reset-view-btn" type="button" class="btn btn-secondary btn-sm">
+          Reset View
+        </button>
+        <button id="toggle-pip-btn" type="button" class="btn btn-secondary btn-sm hidden">
+          Hide Camera Preview
+        </button>
+      </div>
+
+      <div id="webcam-pip" class="webcam-pip hidden">
+        <video id="webcam-video" autoplay playsinline muted></video>
+        <div class="webcam-pip-label">Local camera only (never uploaded)</div>
+      </div>
+
+      <audio id="remote-audio" autoplay playsinline></audio>
+    </section>
+
+    <!-- Participants + Real-time Chat Sidebar -->
+    <aside class="room-sidebar">
+      <section class="participants-section">
+        <div class="section-title">
+          <span>Participants</span>
+          <span id="participant-count" class="badge badge-muted">0</span>
+        </div>
+        <ul id="participant-list" class="participant-list"></ul>
+      </section>
+
+      <section class="chat-section">
+        <div class="chat-header">
+          <div class="section-title" style="margin-bottom: 0;">
+            <span>Room Chat</span>
+            <span class="small muted" style="text-transform: none; font-weight: 400;">Last 100 messages</span>
+          </div>
+        </div>
+
+        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+        <div id="chat-error" class="alert alert-error hidden" style="margin: 0 12px 8px;"></div>
+
+        <form id="chat-form" class="chat-form" autocomplete="off">
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="500"
+            placeholder="Write a message..."
+            aria-label="Chat message"
+            required
+          />
+          <button id="chat-send-btn" type="submit" class="btn btn-primary btn-sm">Send</button>
+        </form>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Room Closed Modal -->
+  <div id="room-closed-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h2>Room Closed</h2>
+      <p id="room-closed-reason">This room is no longer active.</p>
+      <a href="/dashboard.html" class="btn btn-primary">Return to Dashboard</a>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/room.js"></script>
+</body>
+</html>
