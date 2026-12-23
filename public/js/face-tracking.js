@@ -18,11 +18,17 @@ function extractHeadRotation(result) {
   const matrices = result.facialTransformationMatrixes;
   if (matrices && matrices.length > 0 && matrices[0].data && matrices[0].data.length >= 16) {
     const m = matrices[0].data;
-    const r10 = m[1];
-    const r11 = m[5];
-    const r02 = m[8];
-    const r12 = m[9];
-    const r22 = m[10];
+
+    // Normalize rotation matrix columns so any uniform scale factor cannot distort Euler angles.
+    const sx = Math.hypot(m[0], m[1], m[2]) || 1;
+    const sy = Math.hypot(m[4], m[5], m[6]) || 1;
+    const sz = Math.hypot(m[8], m[9], m[10]) || 1;
+
+    const r10 = m[1] / sx;
+    const r11 = m[5] / sy;
+    const r02 = m[8] / sz;
+    const r12 = m[9] / sz;
+    const r22 = m[10] / sz;
 
     const rawPitch = Math.asin(clamp(-r12, -1, 1));
     const rawYaw = Math.atan2(r02, r22);
@@ -30,9 +36,9 @@ function extractHeadRotation(result) {
 
     // Mirror yaw and roll so the on-screen avatar behaves naturally like a mirror.
     return {
-      headPitch: clamp(rawPitch, -0.55, 0.55),
-      headYaw: clamp(-rawYaw, -0.75, 0.75),
-      headRoll: clamp(-rawRoll, -0.45, 0.45)
+      headPitch: clamp(rawPitch, -0.65, 0.65),
+      headYaw: clamp(-rawYaw, -0.85, 0.85),
+      headRoll: clamp(-rawRoll, -0.55, 0.55)
     };
   }
 
@@ -56,9 +62,9 @@ function extractHeadRotation(result) {
     const pitch = ((nose.y - eyeMidY) / faceHeight - 0.16) * 1.4;
 
     return {
-      headPitch: clamp(pitch, -0.55, 0.55),
-      headYaw: clamp(-yaw, -0.75, 0.75),
-      headRoll: clamp(-roll, -0.45, 0.45)
+      headPitch: clamp(pitch, -0.65, 0.65),
+      headYaw: clamp(-yaw, -0.85, 0.85),
+      headRoll: clamp(-roll, -0.55, 0.55)
     };
   }
 
@@ -70,12 +76,17 @@ function mapBlendshapesToPose(result) {
     result.faceBlendshapes &&
     result.faceBlendshapes[0] &&
     result.faceBlendshapes[0].categories;
+  const hasFaceGeometry =
+    (result.facialTransformationMatrixes && result.facialTransformationMatrixes.length > 0) ||
+    (result.faceLandmarks && result.faceLandmarks.length > 0);
 
-  if (!categories) return null;
+  if (!categories && !hasFaceGeometry) return null;
 
   const map = new Map();
-  for (let i = 0; i < categories.length; i += 1) {
-    map.set(categories[i].categoryName, categories[i].score);
+  if (categories) {
+    for (let i = 0; i < categories.length; i += 1) {
+      map.set(categories[i].categoryName, categories[i].score);
+    }
   }
 
   const jawOpen = getScore(map, 'jawOpen');
@@ -147,7 +158,9 @@ export class FaceTracker {
     this.running = false;
     this.lastVideoTime = -1;
     this.rafId = null;
-    this._loop = this._loop.bind(this);
+    this.timerId = null;
+    this._tick = this._tick.bind(this);
+    this._onVisibilityChange = this._onVisibilityChange.bind(this);
   }
 
   async _ensureModel() {
@@ -245,14 +258,43 @@ export class FaceTracker {
 
     this.running = true;
     this.lastVideoTime = -1;
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     this.onStatus({ state: 'active', message: 'Live tracking active' });
-    this.rafId = requestAnimationFrame(this._loop);
+    this._scheduleNext();
     return true;
   }
 
-  _loop() {
+  _clearScheduled() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.timerId) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  _scheduleNext() {
     if (!this.running) return;
-    this.rafId = requestAnimationFrame(this._loop);
+    this._clearScheduled();
+    // Use setTimeout while tab is hidden so face tracking continues streaming when switching tabs.
+    if (document.hidden) {
+      this.timerId = setTimeout(this._tick, 50);
+    } else {
+      this.rafId = requestAnimationFrame(this._tick);
+    }
+  }
+
+  _onVisibilityChange() {
+    if (this.running) {
+      this._scheduleNext();
+    }
+  }
+
+  _tick() {
+    if (!this.running) return;
+    this._scheduleNext();
 
     if (
       !this.faceLandmarker ||
@@ -277,10 +319,8 @@ export class FaceTracker {
 
   stop() {
     this.running = false;
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    this._clearScheduled();
     if (this.stream) {
       this.stream.getTracks().forEach((track) => track.stop());
       this.stream = null;

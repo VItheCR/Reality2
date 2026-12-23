@@ -62,12 +62,31 @@ export class VoiceManager {
 
     this.viewerSocketIds = nextViewers;
 
-    // If owner already initialized microphone stream, connect to newly joined viewers.
+    // If owner already initialized microphone stream, connect (or reconnect) to active viewers.
     if (this.localStream) {
       for (const sid of this.viewerSocketIds) {
-        if (!this.peers.has(sid)) {
+        const existing = this.peers.get(sid);
+        const broken =
+          existing &&
+          (existing.pc.connectionState === 'failed' ||
+            existing.pc.connectionState === 'closed' ||
+            existing.pc.connectionState === 'disconnected' ||
+            existing.pc.iceConnectionState === 'failed' ||
+            existing.pc.iceConnectionState === 'closed');
+        if (!existing || broken) {
           this._createOwnerOffer(sid);
         }
+      }
+    }
+  }
+
+  // Owner-only: re-establish viewer peer connections after a socket reconnect.
+  reofferAll() {
+    if (!this.isOwner || !this.localStream) return;
+    for (const sid of this.viewerSocketIds) {
+      const existing = this.peers.get(sid);
+      if (!existing || existing.pc.connectionState !== 'connected') {
+        this._createOwnerOffer(sid);
       }
     }
   }
@@ -166,6 +185,14 @@ export class VoiceManager {
       }
     };
 
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+        if (this.peers.get(viewerSocketId) === entry) {
+          this._closePeer(viewerSocketId);
+        }
+      }
+    };
+
     try {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -219,9 +246,26 @@ export class VoiceManager {
       }
     };
 
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+        if (this.peers.get(fromSocketId) === entry) {
+          this._closePeer(fromSocketId);
+        }
+      }
+    };
+
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
       await this._flushCandidates(entry);
+
+      // Guarantee viewers remain strictly listen-only at the WebRTC transceiver level.
+      if (typeof pc.getTransceivers === 'function') {
+        pc.getTransceivers().forEach((transceiver) => {
+          if (transceiver.direction !== 'inactive') {
+            transceiver.direction = 'recvonly';
+          }
+        });
+      }
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -308,6 +352,7 @@ export class VoiceManager {
     entry.pc.onicecandidate = null;
     entry.pc.ontrack = null;
     entry.pc.onconnectionstatechange = null;
+    entry.pc.oniceconnectionstatechange = null;
     try {
       entry.pc.close();
     } catch {

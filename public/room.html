@@ -46,14 +46,32 @@
         </button>
       </div>
 
-      <!-- Viewer-only controls (listen-only audio, no microphone access) -->
+      <!-- Viewer-only controls (listen-only audio; camera and microphone disabled) -->
       <div id="viewer-controls" class="room-controls hidden">
+        <button
+          id="viewer-camera-disabled-btn"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          disabled
+          title="Only the room creator can control the camera"
+        >
+          Camera: Disabled
+        </button>
+        <button
+          id="viewer-mic-disabled-btn"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          disabled
+          title="Only the room creator can toggle the microphone"
+        >
+          Mic: Disabled
+        </button>
         <span id="owner-mic-badge" class="badge badge-muted">Host Mic: Off</span>
         <button id="enable-audio-btn" type="button" class="btn btn-primary btn-sm hidden">
           Enable Audio
         </button>
         <button id="toggle-speaker-btn" type="button" class="btn btn-secondary btn-sm">
-          Audio: On
+          Speaker: On
         </button>
         <button id="leave-room-btn" type="button" class="btn btn-secondary btn-sm">
           Leave Room
@@ -90,12 +108,15 @@
       </div>
 
       <div class="stage-footer-controls">
-        <button id="reset-view-btn" type="button" class="btn btn-secondary btn-sm">
+        <button id="reset-view-btn" type="button" class="btn btn-secondary btn-sm hidden">
           Reset View
         </button>
         <button id="toggle-pip-btn" type="button" class="btn btn-secondary btn-sm hidden">
           Hide Camera Preview
         </button>
+        <span id="viewer-camera-lock-badge" class="badge badge-muted hidden">
+          Camera controlled by host
+        </span>
       </div>
 
       <div id="webcam-pip" class="webcam-pip hidden">

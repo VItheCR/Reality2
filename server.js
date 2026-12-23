@@ -83,7 +83,9 @@ function getOrCreateLiveRoom(roomId) {
     state = {
       participants: new Map(), // socketId -> { socketId, userId, username, isOwner }
       micActive: false,
+      cameraActive: false,
       latestPose: null,
+      latestCamera: null,
       ownerCleanupTimer: null
     };
     liveRooms.set(roomId, state);
@@ -232,6 +234,16 @@ function sanitizePose(raw) {
     headYaw: clamp(raw.headYaw, -1.2, 1.2),
     headRoll: clamp(raw.headRoll, -0.9, 0.9)
   };
+}
+
+function sanitizeCamera(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!Array.isArray(raw.pos) || raw.pos.length !== 3) return null;
+  if (!Array.isArray(raw.target) || raw.target.length !== 3) return null;
+
+  const pos = raw.pos.map((v) => clamp(v, -25, 25));
+  const target = raw.target.map((v) => clamp(v, -25, 25));
+  return { pos, target };
 }
 
 function buildPresencePayload(roomId) {
@@ -691,10 +703,16 @@ function handleSocketLeave(socket, explicitLeave) {
   // If the owner left explicitly or has no remaining tabs open, close the room.
   if (isOwner && !hasOwnerSocket(state)) {
     state.micActive = false;
+    state.cameraActive = false;
+    state.latestPose = null;
     io.to(channel).emit('mic_status', {
       roomId,
       active: false,
       ownerId: socket.user.id
+    });
+    io.to(channel).emit('camera_status', {
+      roomId,
+      active: false
     });
 
     if (explicitLeave) {
@@ -779,7 +797,9 @@ io.on('connection', (socket) => {
       isOwner,
       presence,
       messages: recentMessages,
-      latestPose: state.latestPose
+      latestPose: state.latestPose,
+      latestCamera: state.latestCamera,
+      cameraActive: state.cameraActive
     });
 
     io.to(`room:${roomId}`).emit('presence_update', presence);
@@ -853,8 +873,43 @@ io.on('connection', (socket) => {
     const state = liveRooms.get(roomId);
     if (!state) return;
     state.latestPose = pose;
+    state.cameraActive = true;
 
-    socket.to(`room:${roomId}`).volatile.emit('avatar_pose', pose);
+    socket.to(`room:${roomId}`).emit('avatar_pose', pose);
+  });
+
+  // Owner-only: sync the 3D scene camera framing so viewers see exactly what the creator shows.
+  socket.on('camera_update', (payload) => {
+    const roomId = socket.data.roomId;
+    if (!roomId || !socket.data.isOwner) return;
+
+    const cam = sanitizeCamera(payload);
+    if (!cam) return;
+
+    const state = liveRooms.get(roomId);
+    if (!state) return;
+    state.latestCamera = cam;
+
+    socket.to(`room:${roomId}`).emit('camera_update', cam);
+  });
+
+  // Owner-only: broadcast webcam face-tracking active state.
+  socket.on('camera_status', (payload) => {
+    const roomId = socket.data.roomId;
+    if (!roomId || !socket.data.isOwner) return;
+
+    const state = liveRooms.get(roomId);
+    if (!state) return;
+
+    state.cameraActive = Boolean(payload && payload.active);
+    if (!state.cameraActive) {
+      state.latestPose = null;
+    }
+
+    socket.to(`room:${roomId}`).emit('camera_status', {
+      roomId,
+      active: state.cameraActive
+    });
   });
 
   // Owner-only: broadcast live microphone state.

@@ -2,7 +2,8 @@ import { AvatarStage } from './avatar.js';
 import { FaceTracker } from './face-tracking.js';
 import { VoiceManager } from './voice.js';
 
-const POSE_EMIT_INTERVAL_MS = 45; // ~22 FPS pose relay to viewers
+const POSE_EMIT_INTERVAL_MS = 50; // 20 FPS reliable pose relay to viewers
+const CAMERA_EMIT_INTERVAL_MS = 50; // 20 FPS camera sync while creator orbits/zooms
 
 function getRoomIdFromPath() {
   const match = window.location.pathname.match(/^\/room\/([^/]+)\/?$/);
@@ -49,6 +50,7 @@ const vrmNoticeBody = document.getElementById('vrm-notice-body');
 
 const resetViewBtn = document.getElementById('reset-view-btn');
 const togglePipBtn = document.getElementById('toggle-pip-btn');
+const viewerCameraLockBadge = document.getElementById('viewer-camera-lock-badge');
 const webcamPip = document.getElementById('webcam-pip');
 const webcamVideo = document.getElementById('webcam-video');
 const remoteAudioEl = document.getElementById('remote-audio');
@@ -76,6 +78,9 @@ let pipHiddenByUser = false;
 let lastParticipants = [];
 let currentMicActive = false;
 let lastPoseEmitMs = 0;
+let lastCameraEmitMs = 0;
+let lastSentPose = null;
+let autoplayUnlockAttached = false;
 
 function showVrmNotice(title, body) {
   vrmNoticeTitle.textContent = title;
@@ -112,6 +117,31 @@ function setConnectionStatus(state, label) {
   connectionDot.className = 'status-dot';
   if (state === 'connected') connectionDot.classList.add('connected');
   if (state === 'live') connectionDot.classList.add('live');
+}
+
+function emitOwnerCamera(cameraState, force = false) {
+  if (!isOwner || !socket || !socket.connected || !cameraState) return;
+  const now = performance.now();
+  if (!force && now - lastCameraEmitMs < CAMERA_EMIT_INTERVAL_MS) return;
+  lastCameraEmitMs = now;
+  socket.emit('camera_update', cameraState);
+}
+
+function attachAutoplayUnlock() {
+  if (isOwner || autoplayUnlockAttached) return;
+  autoplayUnlockAttached = true;
+
+  const unlock = () => {
+    autoplayUnlockAttached = false;
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+    if (voiceManager) {
+      voiceManager.enablePlayback();
+    }
+  };
+
+  window.addEventListener('pointerdown', unlock, { once: true });
+  window.addEventListener('keydown', unlock, { once: true });
 }
 
 function updateMicUi(active) {
@@ -228,6 +258,7 @@ function handleRoomClosed(reason) {
   if (micBtn) micBtn.disabled = true;
   if (toggleCameraBtn) toggleCameraBtn.disabled = true;
   if (closeRoomBtn) closeRoomBtn.disabled = true;
+  if (resetViewBtn) resetViewBtn.disabled = true;
 
   if (faceTracker) {
     faceTracker.destroy();
@@ -252,6 +283,7 @@ function initFaceTracking() {
   faceTracker = new FaceTracker({
     videoEl: webcamVideo,
     onPose: (pose) => {
+      lastSentPose = pose;
       if (avatarStage) {
         avatarStage.setPose(pose);
       }
@@ -259,7 +291,7 @@ function initFaceTracking() {
       const now = performance.now();
       if (socket && socket.connected && now - lastPoseEmitMs >= POSE_EMIT_INTERVAL_MS) {
         lastPoseEmitMs = now;
-        socket.volatile.emit('avatar_pose', pose);
+        socket.emit('avatar_pose', pose);
       }
     },
     onStatus: ({ state, message }) => {
@@ -270,13 +302,20 @@ function initFaceTracking() {
         if (!pipHiddenByUser) {
           webcamPip.classList.remove('hidden');
         }
+        if (socket && socket.connected) {
+          socket.emit('camera_status', { active: true });
+        }
       } else if (state === 'permission_denied' || state === 'error') {
         cameraPermissionMsg.textContent = message;
         cameraPermissionBanner.classList.remove('hidden');
         webcamPip.classList.add('hidden');
         toggleCameraBtn.textContent = 'Camera: Off';
         toggleCameraBtn.className = 'btn btn-secondary btn-sm';
+        lastSentPose = null;
         if (avatarStage) avatarStage.clearLivePose();
+        if (socket && socket.connected) {
+          socket.emit('camera_status', { active: false });
+        }
       } else if (state === 'loading' || state === 'requesting') {
         toggleCameraBtn.textContent = 'Camera: Starting...';
         toggleCameraBtn.className = 'btn btn-secondary btn-sm';
@@ -284,7 +323,11 @@ function initFaceTracking() {
         webcamPip.classList.add('hidden');
         toggleCameraBtn.textContent = 'Camera: Off';
         toggleCameraBtn.className = 'btn btn-secondary btn-sm';
+        lastSentPose = null;
         if (avatarStage) avatarStage.clearLivePose();
+        if (socket && socket.connected) {
+          socket.emit('camera_status', { active: false });
+        }
       }
     }
   });
@@ -293,8 +336,6 @@ function initFaceTracking() {
 }
 
 async function loadRoomAvatar(room) {
-  avatarStage = new AvatarStage(avatarContainer);
-
   if (room.vrmAvailable && room.vrmUrl) {
     showVrmNotice('Loading VRM Avatar', 'Downloading 3D model...');
     try {
@@ -302,6 +343,9 @@ async function loadRoomAvatar(room) {
         vrmNoticeBody.textContent = `Downloading 3D model... ${percent}%`;
       });
       hideVrmNotice();
+      if (isOwner) {
+        emitOwnerCamera(avatarStage.getCameraState(), true);
+      }
     } catch (err) {
       console.error('Failed to load VRM:', err);
       showVrmNotice(
@@ -343,6 +387,7 @@ function connectSocket(room) {
     onAutoplayBlocked: (blocked) => {
       if (blocked) {
         enableAudioBtn.classList.remove('hidden');
+        attachAutoplayUnlock();
       } else {
         enableAudioBtn.classList.add('hidden');
       }
@@ -372,16 +417,24 @@ function connectSocket(room) {
         voiceManager.updateParticipants(res.presence.participants);
       }
 
-      if (!isOwner && res.latestPose && avatarStage) {
-        avatarStage.setPose(res.latestPose);
+      if (!isOwner && avatarStage) {
+        if (res.latestCamera) {
+          avatarStage.setRemoteCamera(res.latestCamera, true);
+        }
+        if (res.latestPose) {
+          avatarStage.setPose(res.latestPose);
+        }
       }
 
-      // Re-sync live microphone state if the owner reconnected mid-session.
-      if (isOwner && voiceManager && voiceManager.micActive) {
-        socket.emit('mic_status', { roomId: room.id, active: true });
-      }
-
+      // Re-sync live creator state if owner connected or reconnected mid-session.
       if (isOwner) {
+        if (avatarStage) {
+          emitOwnerCamera(avatarStage.getCameraState(), true);
+        }
+        if (voiceManager && voiceManager.localStream) {
+          socket.emit('mic_status', { roomId: room.id, active: voiceManager.micActive });
+          voiceManager.reofferAll();
+        }
         initFaceTracking();
       }
     });
@@ -407,8 +460,19 @@ function connectSocket(room) {
     currentMicActive = Boolean(data.micActive);
     updateMicUi(currentMicActive);
     renderParticipants(data.participants || []);
+
     if (voiceManager) {
       voiceManager.updateParticipants(data.participants || []);
+    }
+
+    // Re-sync current camera angle and latest pose whenever room membership changes.
+    if (isOwner && socket && socket.connected) {
+      if (avatarStage) {
+        emitOwnerCamera(avatarStage.getCameraState(), true);
+      }
+      if (lastSentPose && faceTracker && faceTracker.running) {
+        socket.emit('avatar_pose', lastSentPose);
+      }
     }
   });
 
@@ -420,6 +484,18 @@ function connectSocket(room) {
   socket.on('avatar_pose', (pose) => {
     if (isOwner || !avatarStage) return;
     avatarStage.setPose(pose);
+  });
+
+  socket.on('camera_update', (cam) => {
+    if (isOwner || !avatarStage) return;
+    avatarStage.setRemoteCamera(cam, false);
+  });
+
+  socket.on('camera_status', (data) => {
+    if (isOwner || !avatarStage || !data) return;
+    if (!data.active) {
+      avatarStage.clearLivePose();
+    }
   });
 
   socket.on('mic_status', (data) => {
@@ -447,10 +523,12 @@ copyLinkBtn.addEventListener('click', async () => {
 });
 
 resetViewBtn.addEventListener('click', () => {
-  if (avatarStage) avatarStage.resetCamera();
+  if (!isOwner || !avatarStage) return;
+  avatarStage.resetCamera();
 });
 
 togglePipBtn.addEventListener('click', () => {
+  if (!isOwner) return;
   pipHiddenByUser = !pipHiddenByUser;
   if (pipHiddenByUser) {
     webcamPip.classList.add('hidden');
@@ -517,7 +595,7 @@ enableAudioBtn.addEventListener('click', () => {
 toggleSpeakerBtn.addEventListener('click', () => {
   if (!voiceManager) return;
   const muted = voiceManager.toggleSpeakerMute();
-  toggleSpeakerBtn.textContent = muted ? 'Audio: Muted' : 'Audio: On';
+  toggleSpeakerBtn.textContent = muted ? 'Speaker: Muted' : 'Speaker: On';
 });
 
 leaveRoomBtn.addEventListener('click', () => {
@@ -583,13 +661,32 @@ async function initRoom() {
 
     if (isOwner) {
       ownerControls.classList.remove('hidden');
+      resetViewBtn.classList.remove('hidden');
       togglePipBtn.classList.remove('hidden');
       viewerControls.classList.add('hidden');
+      viewerCameraLockBadge.classList.add('hidden');
     } else {
-      viewerControls.classList.remove('hidden');
+      // Strictly disable creator controls when inside someone else's room.
+      toggleCameraBtn.disabled = true;
+      micBtn.disabled = true;
+      closeRoomBtn.disabled = true;
+      resetViewBtn.disabled = true;
+      togglePipBtn.disabled = true;
+
       ownerControls.classList.add('hidden');
+      resetViewBtn.classList.add('hidden');
       togglePipBtn.classList.add('hidden');
+      viewerControls.classList.remove('hidden');
+      viewerCameraLockBadge.classList.remove('hidden');
     }
+
+    // Create the 3D stage BEFORE connecting Socket.IO so initial camera & pose updates are never missed.
+    avatarStage = new AvatarStage(avatarContainer, {
+      interactive: isOwner,
+      onCameraChange: isOwner
+        ? (camState, isFinal) => emitOwnerCamera(camState, isFinal)
+        : null
+    });
 
     connectSocket(room);
     await loadRoomAvatar(room);

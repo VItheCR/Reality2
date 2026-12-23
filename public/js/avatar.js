@@ -34,8 +34,11 @@ function lerp(a, b, t) {
 }
 
 export class AvatarStage {
-  constructor(container) {
+  constructor(container, { interactive = false, onCameraChange = null } = {}) {
     this.container = container;
+    this.interactive = Boolean(interactive);
+    this.onCameraChange = typeof onCameraChange === 'function' ? onCameraChange : null;
+
     this.currentVrm = null;
     this.isVrm0 = false;
     this.targetPose = { ...NEUTRAL_POSE };
@@ -45,6 +48,11 @@ export class AvatarStage {
 
     this.defaultCameraPos = new THREE.Vector3(0, 1.38, 1.5);
     this.defaultTarget = new THREE.Vector3(0, 1.3, 0);
+
+    // Synced camera state driven by the room creator (used when interactive === false).
+    this.remoteCamera = null;
+    this.remoteCameraPos = this.defaultCameraPos.clone();
+    this.remoteCameraTarget = this.defaultTarget.clone();
 
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
@@ -71,7 +79,32 @@ export class AvatarStage {
     this.controls.minDistance = 0.65;
     this.controls.maxDistance = 5.0;
     this.controls.target.copy(this.defaultTarget);
-    this.controls.update();
+
+    if (this.interactive) {
+      this.renderer.domElement.style.cursor = 'grab';
+      this._onControlStart = () => {
+        this.renderer.domElement.style.cursor = 'grabbing';
+      };
+      this._onControlChange = () => {
+        this._emitCamera(false);
+      };
+      this._onControlEnd = () => {
+        this.renderer.domElement.style.cursor = 'grab';
+        this._emitCamera(true);
+      };
+      this.controls.addEventListener('start', this._onControlStart);
+      this.controls.addEventListener('change', this._onControlChange);
+      this.controls.addEventListener('end', this._onControlEnd);
+      this.controls.update();
+    } else {
+      // Viewers cannot rotate, pan, or zoom the camera; they see the creator's exact view.
+      this.controls.enabled = false;
+      this.controls.enableRotate = false;
+      this.controls.enableZoom = false;
+      this.controls.enablePan = false;
+      this.renderer.domElement.style.pointerEvents = 'none';
+      this.camera.lookAt(this.defaultTarget);
+    }
 
     // Soft studio 3-point lighting that flatters both MToon and PBR VRM shaders.
     const hemiLight = new THREE.HemisphereLight(0xdce6ff, 0x262c3f, 1.35);
@@ -204,13 +237,52 @@ export class AvatarStage {
     const focusY = Math.max(0.4, headPos.y - 0.08);
     this.defaultTarget.set(0, focusY, 0);
     this.defaultCameraPos.set(0, focusY + 0.04, 1.45);
-    this.resetCamera();
+
+    if (this.interactive) {
+      this.resetCamera();
+    } else if (!this.remoteCamera) {
+      this.camera.position.copy(this.defaultCameraPos);
+      this.controls.target.copy(this.defaultTarget);
+      this.camera.lookAt(this.controls.target);
+    }
+  }
+
+  getCameraState() {
+    const r = (n) => Math.round(n * 10000) / 10000;
+    return {
+      pos: [r(this.camera.position.x), r(this.camera.position.y), r(this.camera.position.z)],
+      target: [r(this.controls.target.x), r(this.controls.target.y), r(this.controls.target.z)]
+    };
+  }
+
+  _emitCamera(isFinal) {
+    if (!this.interactive || !this.onCameraChange) return;
+    this.onCameraChange(this.getCameraState(), Boolean(isFinal));
+  }
+
+  setRemoteCamera(cam, immediate = false) {
+    if (this.interactive || !cam) return;
+    if (!Array.isArray(cam.pos) || cam.pos.length !== 3) return;
+    if (!Array.isArray(cam.target) || cam.target.length !== 3) return;
+
+    const firstSync = !this.remoteCamera;
+    this.remoteCamera = cam;
+    this.remoteCameraPos.set(cam.pos[0], cam.pos[1], cam.pos[2]);
+    this.remoteCameraTarget.set(cam.target[0], cam.target[1], cam.target[2]);
+
+    if (immediate || firstSync) {
+      this.camera.position.copy(this.remoteCameraPos);
+      this.controls.target.copy(this.remoteCameraTarget);
+      this.camera.lookAt(this.controls.target);
+    }
   }
 
   resetCamera() {
+    if (!this.interactive) return;
     this.camera.position.copy(this.defaultCameraPos);
     this.controls.target.copy(this.defaultTarget);
     this.controls.update();
+    this._emitCamera(true);
   }
 
   setPose(pose) {
@@ -233,7 +305,7 @@ export class AvatarStage {
   }
 
   _applyRigAndExpressions(vrm, delta, elapsed) {
-    const isLive = performance.now() - this.lastLivePoseTime < 3000;
+    const isLive = performance.now() - this.lastLivePoseTime < 6000;
     const smoothFactor = 1 - Math.exp(-16 * delta);
 
     // Fall back to a gentle idle pose when live tracking is inactive or camera is denied.
@@ -311,18 +383,24 @@ export class AvatarStage {
       const neck = vrm.humanoid.getNormalizedBoneNode('neck');
       const spine = vrm.humanoid.getNormalizedBoneNode('spine');
 
+      // Split head rotation across head and neck when a neck bone exists; otherwise apply full rotation to head.
+      const headWeight = neck ? 0.68 : 1.0;
+      const neckWeight = neck ? 0.32 : 0;
+
       if (head) {
-        head.rotation.set(pitch * 0.68, yaw * 0.68, roll * 0.68, 'YXZ');
+        head.rotation.order = 'YXZ';
+        head.rotation.set(pitch * headWeight, yaw * headWeight, roll * headWeight);
       }
       if (neck) {
-        neck.rotation.set(pitch * 0.32, yaw * 0.32, roll * 0.32, 'YXZ');
+        neck.rotation.order = 'YXZ';
+        neck.rotation.set(pitch * neckWeight, yaw * neckWeight, roll * neckWeight);
       }
       if (spine) {
+        spine.rotation.order = 'YXZ';
         spine.rotation.set(
-          (breath + p.headPitch * 0.08) * dirSign,
-          yaw * 0.1,
-          roll * 0.06,
-          'YXZ'
+          (breath + p.headPitch * 0.1) * dirSign,
+          yaw * 0.12,
+          roll * 0.08
         );
       }
 
@@ -352,7 +430,15 @@ export class AvatarStage {
       this.currentVrm.update(delta);
     }
 
-    this.controls.update();
+    if (this.interactive) {
+      this.controls.update();
+    } else if (this.remoteCamera) {
+      const camSmooth = 1 - Math.exp(-14 * delta);
+      this.camera.position.lerp(this.remoteCameraPos, camSmooth);
+      this.controls.target.lerp(this.remoteCameraTarget, camSmooth);
+      this.camera.lookAt(this.controls.target);
+    }
+
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -360,6 +446,11 @@ export class AvatarStage {
     this.disposed = true;
     if (this._rafId) cancelAnimationFrame(this._rafId);
     if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (this.interactive && this.controls) {
+      if (this._onControlStart) this.controls.removeEventListener('start', this._onControlStart);
+      if (this._onControlChange) this.controls.removeEventListener('change', this._onControlChange);
+      if (this._onControlEnd) this.controls.removeEventListener('end', this._onControlEnd);
+    }
     this.unloadVrm();
     this.controls.dispose();
     this.renderer.dispose();
